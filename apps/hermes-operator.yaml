@@ -54,7 +54,7 @@ spec:
     spec:
       containers:
       - name: hermes-agent
-        image: nousresearch/hermes-agent:v0.23.6
+        image: nousresearch/hermes-agent:v1.0.2
         command: ["/bin/sh", "-c"]
         args: 
           - |
