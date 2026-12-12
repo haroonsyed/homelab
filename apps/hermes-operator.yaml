@@ -36,6 +36,16 @@ spec:
     ports:
     - protocol: TCP
       port: 443
+  # - to:
+  #   - namespaceSelector:
+  #       matchLabels:
+  #         kubernetes.io/metadata.name: ollama
+  #     podSelector:
+  #       matchLabels:
+  #         app: ollama
+  #   ports:
+  #   - protocol: TCP
+  #     port: 11434
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -54,11 +64,13 @@ spec:
     spec:
       containers:
       - name: hermes-agent
-        image: nousresearch/hermes-agent:v0.23.6
+        image: nousresearch/hermes-agent:v1.0.2
         command: ["/bin/sh", "-c"]
-        args: 
+        args:
           - |
-            hermes dashboard &
+            hermes config set webapp.enabled true
+            hermes config set webapp.host 0.0.0.0
+            hermes config set webapp.port 9119
             exec hermes gateway run
         resources:
           requests:
@@ -72,8 +84,6 @@ spec:
             value: "/hermes-agent-storage"
           - name: HERMES_HOME
             value: "/hermes-agent-storage"
-          - name: HERMES_DASHBOARD
-            value: "1"
         envFrom:
         - secretRef:
             name: hermes-agent-config
