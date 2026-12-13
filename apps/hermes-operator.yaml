@@ -28,7 +28,15 @@ spec:
     matchLabels:
       app: hermes-agent
   policyTypes:
+  - Ingress
   - Egress
+  ingress:
+  - from:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+    ports:
+    - protocol: TCP
+      port: 9119 # Hermes Interface
   egress:
   - to:
     - ipBlock:
