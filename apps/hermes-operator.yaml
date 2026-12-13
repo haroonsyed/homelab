@@ -9,7 +9,7 @@ metadata:
   name: hermes-agent-svc
   namespace: hermes-agent
 spec:
-  type: ClusterIP
+  type: LoadBalancer
   selector:
     app: hermes-agent
   ports:
