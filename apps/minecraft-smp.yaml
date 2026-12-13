@@ -9,7 +9,7 @@ metadata:
   name: mc-service
   namespace: mc-server
 spec:
-  type: LoadBalancer
+  type: ClusterIP
   selector:
     app: mc-server
   ports:
