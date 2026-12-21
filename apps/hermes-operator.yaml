@@ -8,9 +8,6 @@ kind: Service
 metadata:
   name: hermes-agent-svc
   namespace: hermes-agent
-  annotations:
-    tailscale.com/expose: "true"
-    tailscale.com/hostname: "hermes"
 spec:
   type: ClusterIP
   selector:
@@ -20,6 +17,22 @@ spec:
       protocol: TCP
       port: 9119
       targetPort: 9119
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hermes
+  namespace: hermes-agent
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: hermes-agent-svc
+      port:
+        number: 9119
+  tls:
+    - hosts:
+        - hermes
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
