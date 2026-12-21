@@ -60,7 +60,7 @@ spec:
       enabled: true
   autogen:
     podControllers:
-      enabled: false
+      controllers: []
   matchConstraints:
     resourceRules:
     - apiGroups: [""]
