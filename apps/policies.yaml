@@ -1,215 +1,370 @@
-
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
 metadata:
   name: add-secure-container-default
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
-  admission: true
-  background: true
-  rules:
-  - name: add-security-context
-    match:
-      resources:
-        kinds:
-        - Pod
-    exclude:
-      resources:
-        namespaces:
-        - kube-system
-        - tailscale
-    mutate:
-      patchStrategicMerge:
-        spec:
-          securityContext:
-            runAsNonRoot: true
-            +(runAsUser): 1000
-            +(fsGroup): 1000
-            +(runAsGroup): 1000
-            seccompProfile:
-              type: RuntimeDefault
-          volumes:
-          - name: "emptydir"
-            emptyDir: {
-              sizeLimit: "64Mi"
-            }
+  evaluation:
+    admission:
+      enabled: true
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["pods"]
+  matchConditions:
+  - name: exclude-system-namespaces
+    expression: "!(object.metadata.namespace in ['kube-system', 'tailscale'])"
+  mutations:
+  - patchType: ApplyConfiguration
+    applyConfiguration:
+      expression: >-
+        Object{
+          spec: Object.spec{
+            securityContext: Object.spec.securityContext{
+              runAsNonRoot: true,
+              runAsUser: has(object.spec.securityContext) && has(object.spec.securityContext.runAsUser)
+                ? object.spec.securityContext.runAsUser : 1000,
+              runAsGroup: has(object.spec.securityContext) && has(object.spec.securityContext.runAsGroup)
+                ? object.spec.securityContext.runAsGroup : 1000,
+              fsGroup: has(object.spec.securityContext) && has(object.spec.securityContext.fsGroup)
+                ? object.spec.securityContext.fsGroup : 1000,
+              seccompProfile: Object.spec.securityContext.seccompProfile{
+                type: "RuntimeDefault"
+              }
+            },
+            volumes: [Object.spec.volumes{
+              name: "emptydir",
+              emptyDir: Object.spec.volumes.emptyDir{
+                sizeLimit: "64Mi"
+              }
+            }]
+          }
+        }
 ---
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
 metadata:
   name: add-secure-pod-default
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
-  admission: true
-  background: true
-  rules:
-  - name: add-security-context
-    match:
-      resources:
-        kinds:
-        - Pod
-    exclude:
-      resources:
-        namespaces:
-        - kube-system
-        - tailscale
-    mutate:
-      foreach:
-      - list: "request.object.spec.containers || []"
-        patchStrategicMerge:
-          spec:
-            containers:
-            - name: "{{ element.name }}"
-              securityContext:
-                allowPrivilegeEscalation: false
-                seccompProfile:
-                  type: RuntimeDefault
-                capabilities:
-                  drop:
-                    - ALL
-      - list: "request.object.spec.initContainers || []"
-        patchStrategicMerge:
-          spec:
-            initContainers:
-            - name: "{{ element.name }}"
-              securityContext:
-                allowPrivilegeEscalation: false
-                seccompProfile:
-                  type: RuntimeDefault
-                capabilities:
-                  drop:
-                    - ALL
-      - list: "request.object.spec.ephemeralContainers || []"
-        patchStrategicMerge:
-          spec:
-            ephemeralContainers:
-            - name: "{{ element.name }}"
-              securityContext:
-                allowPrivilegeEscalation: false
-                seccompProfile:
-                  type: RuntimeDefault
-                capabilities:
-                  drop:
-                    - ALL
+  evaluation:
+    admission:
+      enabled: true
+    background:
+      enabled: true
+  autogen:
+    podControllers:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["pods"]
+    - apiGroups: ["apps"]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["deployments", "daemonsets", "replicasets", "statefulsets"]
+    - apiGroups: ["batch"]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["jobs", "cronjobs"]
+  matchConditions:
+  - name: exclude-system-namespaces
+    expression: "!(object.metadata.namespace in ['kube-system', 'tailscale'])"
+  variables:
+  - name: podSpecPath
+    expression: >-
+      object.kind == "CronJob" ? "/spec/jobTemplate/spec/template/spec" :
+      object.kind == "Pod" ? "/spec" : "/spec/template/spec"
+  - name: podSpec
+    expression: >-
+      object.kind == "CronJob" ? object.spec.jobTemplate.spec.template.spec :
+      object.kind == "Pod" ? object.spec : object.spec.template.spec
+  - name: initContainers
+    expression: "variables.podSpec.?initContainers.orValue([])"
+  - name: ephemeralContainers
+    expression: "object.kind == 'Pod' ? variables.podSpec.?ephemeralContainers.orValue([]) : []"
+  mutations:
+  - patchType: JSONPatch
+    jsonPatch:
+      expression: >-
+        variables.podSpec.containers.filter(c, !has(c.securityContext)).map(c,
+          JSONPatch{
+            op: "add",
+            path: variables.podSpecPath + "/containers/" + string(variables.podSpec.containers.indexOf(c)) + "/securityContext",
+            value: dyn({})
+          }
+        ) +
+        variables.initContainers.filter(c, !has(c.securityContext)).map(c,
+          JSONPatch{
+            op: "add",
+            path: variables.podSpecPath + "/initContainers/" + string(variables.initContainers.indexOf(c)) + "/securityContext",
+            value: dyn({})
+          }
+        ) +
+        variables.ephemeralContainers.filter(c, !has(c.securityContext)).map(c,
+          JSONPatch{
+            op: "add",
+            path: variables.podSpecPath + "/ephemeralContainers/" + string(variables.ephemeralContainers.indexOf(c)) + "/securityContext",
+            value: dyn({})
+          }
+        )
+  - patchType: JSONPatch
+    jsonPatch:
+      expression: >-
+        variables.podSpec.containers.map(c,
+          JSONPatch{
+            op: "add",
+            path: variables.podSpecPath + "/containers/" + string(variables.podSpec.containers.indexOf(c)) + "/securityContext/allowPrivilegeEscalation",
+            value: dyn(false)
+          }
+        ) +
+        variables.initContainers.map(c,
+          JSONPatch{
+            op: "add",
+            path: variables.podSpecPath + "/initContainers/" + string(variables.initContainers.indexOf(c)) + "/securityContext/allowPrivilegeEscalation",
+            value: dyn(false)
+          }
+        ) +
+        variables.ephemeralContainers.map(c,
+          JSONPatch{
+            op: "add",
+            path: variables.podSpecPath + "/ephemeralContainers/" + string(variables.ephemeralContainers.indexOf(c)) + "/securityContext/allowPrivilegeEscalation",
+            value: dyn(false)
+          }
+        )
+  - patchType: JSONPatch
+    jsonPatch:
+      expression: >-
+        variables.podSpec.containers.map(c,
+          JSONPatch{
+            op: "add",
+            path: variables.podSpecPath + "/containers/" + string(variables.podSpec.containers.indexOf(c)) + "/securityContext/seccompProfile",
+            value: dyn({"type": dyn("RuntimeDefault")})
+          }
+        ) +
+        variables.initContainers.map(c,
+          JSONPatch{
+            op: "add",
+            path: variables.podSpecPath + "/initContainers/" + string(variables.initContainers.indexOf(c)) + "/securityContext/seccompProfile",
+            value: dyn({"type": dyn("RuntimeDefault")})
+          }
+        ) +
+        variables.ephemeralContainers.map(c,
+          JSONPatch{
+            op: "add",
+            path: variables.podSpecPath + "/ephemeralContainers/" + string(variables.ephemeralContainers.indexOf(c)) + "/securityContext/seccompProfile",
+            value: dyn({"type": dyn("RuntimeDefault")})
+          }
+        )
+  - patchType: JSONPatch
+    jsonPatch:
+      expression: >-
+        variables.podSpec.containers.map(c,
+          has(c.securityContext) && has(c.securityContext.capabilities)
+          ? JSONPatch{
+              op: "add",
+              path: variables.podSpecPath + "/containers/" + string(variables.podSpec.containers.indexOf(c)) + "/securityContext/capabilities/drop",
+              value: dyn(["ALL"])
+            }
+          : JSONPatch{
+              op: "add",
+              path: variables.podSpecPath + "/containers/" + string(variables.podSpec.containers.indexOf(c)) + "/securityContext/capabilities",
+              value: dyn({"drop": dyn(["ALL"])})
+            }
+        ) +
+        variables.initContainers.map(c,
+          has(c.securityContext) && has(c.securityContext.capabilities)
+          ? JSONPatch{
+              op: "add",
+              path: variables.podSpecPath + "/initContainers/" + string(variables.initContainers.indexOf(c)) + "/securityContext/capabilities/drop",
+              value: dyn(["ALL"])
+            }
+          : JSONPatch{
+              op: "add",
+              path: variables.podSpecPath + "/initContainers/" + string(variables.initContainers.indexOf(c)) + "/securityContext/capabilities",
+              value: dyn({"drop": dyn(["ALL"])})
+            }
+        ) +
+        variables.ephemeralContainers.map(c,
+          has(c.securityContext) && has(c.securityContext.capabilities)
+          ? JSONPatch{
+              op: "add",
+              path: variables.podSpecPath + "/ephemeralContainers/" + string(variables.ephemeralContainers.indexOf(c)) + "/securityContext/capabilities/drop",
+              value: dyn(["ALL"])
+            }
+          : JSONPatch{
+              op: "add",
+              path: variables.podSpecPath + "/ephemeralContainers/" + string(variables.ephemeralContainers.indexOf(c)) + "/securityContext/capabilities",
+              value: dyn({"drop": dyn(["ALL"])})
+            }
+        )
 ---
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
 metadata:
   name: add-resource-limits
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
-  admission: true
-  background: true
-  rules:
-  - name: add-default-resources
-    match:
-      resources:
-        kinds:
-        - Pod
-    exclude:
-      resources:
-        namespaces:
-        - kube-system
-        - argocd
-    mutate:
-      foreach:
-      - list: "request.object.spec.containers || []"
-        patchStrategicMerge:
-          spec:
-            containers:
-            - name: "{{ element.name }}"
-              resources:
-                requests:
-                  +(memory): "100Mi"
-                  +(cpu): "100m"
-                limits:
-                  +(memory): "512Mi"
-                  +(cpu): "500m"
-      - list: "request.object.spec.initContainers || []"
-        patchStrategicMerge:
-          spec:
-            initContainers:
-            - name: "{{ element.name }}"
-              resources:
-                requests:
-                  +(memory): "100Mi"
-                  +(cpu): "100m"
-                limits:
-                  +(memory): "512Mi"
-                  +(cpu): "500m"
-      - list: "request.object.spec.ephemeralContainers || []"
-        patchStrategicMerge:
-          spec:
-            ephemeralContainers:
-            - name: "{{ element.name }}"
-              resources:
-                requests:
-                  +(memory): "100Mi"
-                  +(cpu): "100m"
-                limits:
-                  +(memory): "512Mi"
-                  +(cpu): "500m"
+  evaluation:
+    admission:
+      enabled: true
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["pods"]
+  matchConditions:
+  - name: exclude-system-namespaces
+    expression: "!(object.metadata.namespace in ['kube-system', 'argocd'])"
+  mutations:
+  - patchType: ApplyConfiguration
+    applyConfiguration:
+      expression: >-
+        Object{
+          spec: Object.spec{
+            containers: object.spec.containers.map(c,
+              exceptions.allowedImages.exists(image, image == c.image) ? Object.spec.containers{name: c.name} :
+              Object.spec.containers{
+                name: c.name,
+                resources: Object.spec.containers.resources{
+                  requests: Object.spec.containers.resources.requests{
+                    memory: has(c.resources) && has(c.resources.requests) && has(c.resources.requests.memory)
+                      ? c.resources.requests.memory : "100Mi",
+                    cpu: has(c.resources) && has(c.resources.requests) && has(c.resources.requests.cpu)
+                      ? c.resources.requests.cpu : "100m"
+                  },
+                  limits: Object.spec.containers.resources.limits{
+                    memory: has(c.resources) && has(c.resources.limits) && has(c.resources.limits.memory)
+                      ? c.resources.limits.memory : "512Mi",
+                    cpu: has(c.resources) && has(c.resources.limits) && has(c.resources.limits.cpu)
+                      ? c.resources.limits.cpu : "500m"
+                  }
+                }
+              }
+            ),
+            initContainers: object.spec.?initContainers.orValue([]).map(c,
+              exceptions.allowedImages.exists(image, image == c.image) ? Object.spec.initContainers{name: c.name} :
+              Object.spec.initContainers{
+                name: c.name,
+                resources: Object.spec.initContainers.resources{
+                  requests: Object.spec.initContainers.resources.requests{
+                    memory: has(c.resources) && has(c.resources.requests) && has(c.resources.requests.memory)
+                      ? c.resources.requests.memory : "100Mi",
+                    cpu: has(c.resources) && has(c.resources.requests) && has(c.resources.requests.cpu)
+                      ? c.resources.requests.cpu : "100m"
+                  },
+                  limits: Object.spec.initContainers.resources.limits{
+                    memory: has(c.resources) && has(c.resources.limits) && has(c.resources.limits.memory)
+                      ? c.resources.limits.memory : "512Mi",
+                    cpu: has(c.resources) && has(c.resources.limits) && has(c.resources.limits.cpu)
+                      ? c.resources.limits.cpu : "500m"
+                  }
+                }
+              }
+            ),
+            ephemeralContainers: object.spec.?ephemeralContainers.orValue([]).map(c,
+              exceptions.allowedImages.exists(image, image == c.image) ? Object.spec.ephemeralContainers{name: c.name} :
+              Object.spec.ephemeralContainers{
+                name: c.name,
+                resources: Object.spec.ephemeralContainers.resources{
+                  requests: Object.spec.ephemeralContainers.resources.requests{
+                    memory: has(c.resources) && has(c.resources.requests) && has(c.resources.requests.memory)
+                      ? c.resources.requests.memory : "100Mi",
+                    cpu: has(c.resources) && has(c.resources.requests) && has(c.resources.requests.cpu)
+                      ? c.resources.requests.cpu : "100m"
+                  },
+                  limits: Object.spec.ephemeralContainers.resources.limits{
+                    memory: has(c.resources) && has(c.resources.limits) && has(c.resources.limits.memory)
+                      ? c.resources.limits.memory : "512Mi",
+                    cpu: has(c.resources) && has(c.resources.limits) && has(c.resources.limits.cpu)
+                      ? c.resources.limits.cpu : "500m"
+                  }
+                }
+              }
+            )
+          }
+        }
 ---
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
 metadata:
   name: read-only-root-filesystem
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
-  admission: true
-  background: true
-  rules:
-  - name: add-security-context
-    match:
-      resources:
-        kinds:
-        - Pod
-    exclude:
-      resources:
-        namespaces:
-        - kube-system
-        - monitoring
-        - argocd
-        - tailscale
-    mutate:
-      foreach:
-      - list: "request.object.spec.containers || []"
-        patchStrategicMerge:
-          spec:
-            containers:
-            - name: "{{ element.name }}"
-              securityContext:
-                readOnlyRootFilesystem: true
-              volumeMounts:
-              - name: "emptydir"
-                mountPath: /tmp
-      - list: "request.object.spec.initContainers || []"
-        patchStrategicMerge:
-          spec:
-            initContainers:
-            - name: "{{ element.name }}"
-              securityContext:
-                readOnlyRootFilesystem: true
-              volumeMounts:
-              - name: "emptydir"
-                mountPath: /tmp
-      - list: "request.object.spec.ephemeralContainers || []"
-        patchStrategicMerge:
-          spec:
-            ephemeralContainers:
-            - name: "{{ element.name }}"
-              securityContext:
-                readOnlyRootFilesystem: true
-              volumeMounts:
-              - name: "emptydir"
-                mountPath: /tmp
+  evaluation:
+    admission:
+      enabled: true
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["pods"]
+  matchConditions:
+  - name: exclude-system-namespaces
+    expression: "!(object.metadata.namespace in ['kube-system', 'monitoring', 'argocd', 'tailscale'])"
+  mutations:
+  - patchType: ApplyConfiguration
+    applyConfiguration:
+      expression: >-
+        Object{
+          spec: Object.spec{
+            containers: object.spec.containers.map(c,
+              Object.spec.containers{
+                name: c.name,
+                securityContext: Object.spec.containers.securityContext{
+                  readOnlyRootFilesystem: true
+                },
+                volumeMounts: [Object.spec.containers.volumeMounts{
+                  name: "emptydir",
+                  mountPath: "/tmp"
+                }]
+              }
+            ),
+            initContainers: object.spec.?initContainers.orValue([]).map(c,
+              Object.spec.initContainers{
+                name: c.name,
+                securityContext: Object.spec.initContainers.securityContext{
+                  readOnlyRootFilesystem: true
+                },
+                volumeMounts: [Object.spec.initContainers.volumeMounts{
+                  name: "emptydir",
+                  mountPath: "/tmp"
+                }]
+              }
+            ),
+            ephemeralContainers: object.spec.?ephemeralContainers.orValue([]).map(c,
+              Object.spec.ephemeralContainers{
+                name: c.name,
+                securityContext: Object.spec.ephemeralContainers.securityContext{
+                  readOnlyRootFilesystem: true
+                },
+                volumeMounts: [Object.spec.ephemeralContainers.volumeMounts{
+                  name: "emptydir",
+                  mountPath: "/tmp"
+                }]
+              }
+            )
+          }
+        }
 ---
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
 metadata:
   name: disable-automountserviceaccounttoken
   annotations:
@@ -218,70 +373,72 @@ metadata:
     policies.kyverno.io/category: Other, EKS Best Practices
     policies.kyverno.io/severity: medium
     policies.kyverno.io/subject: ServiceAccount
-    kyverno.io/kyverno-version: 1.5.1
-    kyverno.io/kubernetes-version: "1.21"
     policies.kyverno.io/description: >-
       A new ServiceAccount called `default` is created whenever a new Namespace is created.
       Pods spawned in that Namespace, unless otherwise set, will be assigned this ServiceAccount.
       This policy mutates any new `default` ServiceAccounts to disable auto-mounting of the token
-      into Pods obviating the need to do so individually.      
+      into Pods obviating the need to do so individually.
 spec:
-  rules:
-  - name: disable-automountserviceaccounttoken
-    match:
-      resources:
-        kinds:
-        - ServiceAccount
-        names:
-        - default
-    exclude:
-      resources:
-        namespaces:
-        - kube-system
-        - argocd
-        - kyverno
-        - headlamp
-        - monitoring
-        - trivy-system
-        - tailscale
-    mutate:
-      patchStrategicMerge:
-        automountServiceAccountToken: false
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["serviceaccounts"]
+      resourceNames: ["default"]
+  matchConditions:
+  - name: exclude-system-namespaces
+    expression: >-
+      !(object.metadata.namespace in
+      ['kube-system', 'argocd', 'kyverno', 'headlamp', 'monitoring', 'trivy-system', 'tailscale'])
+  mutations:
+  - patchType: ApplyConfiguration
+    applyConfiguration:
+      expression: >-
+        Object{
+          automountServiceAccountToken: false
+        }
 ---
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
 metadata:
   name: generate-default-deny
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
-  generateExisting: true
-  admission: true
-  background: true
-  rules:
-  - name: default-intra-namespace-only-networking
-    match:
-      any:
-      - resources:
-          kinds:
-          - Namespace
-    exclude:
-      resources:
-        names:
-        - kube-system
-        - argocd
-        - kyverno
-        - monitoring
-        - headlamp
-        - trivy-system
-        - tailscale
-    generate:
-      apiVersion: networking.k8s.io/v1
-      kind: NetworkPolicy
-      name: default-intra-namespace-only-networking
-      namespace: "{{request.object.metadata.name}}"
-      synchronize: true
-      data:
+  evaluation:
+    generateExisting:
+      enabled: true
+    synchronize:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["namespaces"]
+    excludeResourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["namespaces"]
+      resourceNames:
+      - kube-system
+      - argocd
+      - kyverno
+      - monitoring
+      - headlamp
+      - trivy-system
+      - tailscale
+  generate:
+  - template:
+      interpolate: cel
+      value: |
+        apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        metadata:
+          name: default-intra-namespace-only-networking
+          namespace: (( object.metadata.name ))
         spec:
           podSelector: {}
           policyTypes:
@@ -290,10 +447,18 @@ spec:
           ingress:
           - from:
             - podSelector: {}
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: tailscale
+              podSelector:
+                matchLabels:
+                  tailscale.com/managed: "true"
+                  tailscale.com/parent-resource-ns: (( object.metadata.name ))
           egress:
           - to:
             - podSelector: {}
-            - namespaceSelector: 
+          - to:
+            - namespaceSelector:
                 matchLabels:
                   kubernetes.io/metadata.name: kube-system
               podSelector:
