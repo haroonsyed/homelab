@@ -18,7 +18,7 @@ General technologies:
 - K3S running on nixos
 - ArgoCD for gitops pipeline, with the goal of every part of the setup being declarative
 - Kyverno for the policy engine and setting up sensible defaults for security (why doesn't kubernetes do this out of the box?!?)
-  - Require pods run as non-root, non-root group, and with RuntimeDefault seccomdProfile with capabilities dropped
+  - Require pods run as non-root, non-root group, and with RuntimeDefault seccompProfile with capabilities dropped
   - CPU and memory limits
   - Read only file system
   - Disable auto mount service token
@@ -57,7 +57,7 @@ sudo ip link delete flannel.1
 sudo iptables-save | grep -iv cilium | sudo iptables-restore
 sudo ip6tables-save | grep -iv cilium | sudo ip6tables-restore
 sudo nixos-rebuild switch --flake ~/.config/nixos#desktop
-sudo cilium --kubeconfig /etc/rancher/k3s/k3s.yaml install --version 1.20.3 --set operator.replicas=1 --set kubeProxyReplacement=true --set routingMode=tunnel --set k8ServicePort=6443 --set nodeIPAM.enabled=true --set ipam.mode=kubernetes --set defaultLBServiceIPAM=nodeipam --set hubble.enabled=true --set hubble.ui.enabled=true --set hubble.relay.enabled=true
+sudo cilium --kubeconfig /etc/rancher/k3s/k3s.yaml install --version 1.20.6 --set operator.replicas=1 --set kubeProxyReplacement=true --set routingMode=tunnel --set k8ServicePort=6443 --set nodeIPAM.enabled=true --set ipam.mode=kubernetes --set defaultLBServiceIPAM=nodeipam --set hubble.enabled=true --set hubble.ui.enabled=true --set hubble.relay.enabled=true --set socketLB.hostNamespaceOnly=true
 ```
 1. For K3S make sure 
 ```
@@ -98,7 +98,7 @@ sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml apply -f manifest.yaml
         exemptions:
           usernames: []
           runtimeClasses: []
-          namespaces: [kube-system]
+          namespaces: [kube-system tailscale]
 ```
 4. Configure secrets for applications
 
@@ -108,7 +108,19 @@ To monitor: <br/>
 `sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml port-forward svc/argocd-server -n argocd 8082:443`<br/>
 `sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml port-forward -n kube-system svc/hubble-ui 8083:80`<br/>
 `sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml create token headlamp -n headlamp`
-`sudo kubectl exec -n openclaw deploy/openclaw -- openclaw config get gateway.auth.token`
 
 To be aware of: 
 - https://media.defense.gov/2022/Aug/29/2003066362/-1/-1/0/CTR_KUBERNETES_HARDENING_GUIDANCE_1.2_20220829.PDF
+
+
+## To Upgrade Cilium and ArgoCd
+Cilium Upgrade
+```
+sudo cilium --kubeconfig /etc/rancher/k3s/k3s.yaml upgrade --version 1.20.6 --set operator.replicas=1 --set kubeProxyReplacement=true --set routingMode=tunnel --set k8ServicePort=6443 --set nodeIPAM.enabled=true --set ipam.mode=kubernetes --set defaultLBServiceIPAM=nodeipam --set hubble.enabled=true --set hubble.ui.enabled=true --set hubble.relay.enabled=true --set socketLB.hostNamespaceOnly=true
+```
+
+ArgoCd Upgrade
+```
+sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml --server-side --force-conflicts
+sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml apply -f manifest.yaml
+```

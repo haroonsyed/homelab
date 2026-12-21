@@ -1,0 +1,35 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tailscale-operator
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://pkgs.tailscale.com/helmcharts
+    chart: tailscale-operator
+    targetRevision: 1.106.6
+    helm:
+      values: |
+        # OAuth secret is NOT set here (would be committed to git).
+        # Create it manually on the tower after the tailscale namespace exists:
+        #   sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n tailscale \
+        #     create secret generic operator-oauth \
+        #     --from-literal=client_id='<OAuth client ID>' \
+        #     --from-literal=client_secret='<OAuth client secret>'
+        # The chart mounts the precreated Secret named "operator-oauth" by default.
+        # Docs: https://tailscale.com/docs/kubernetes-operator/install-operator
+        apiServerProxyConfig:
+          mode: "false"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: tailscale
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

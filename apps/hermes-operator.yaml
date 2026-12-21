@@ -8,6 +8,9 @@ kind: Service
 metadata:
   name: hermes-agent-svc
   namespace: hermes-agent
+  annotations:
+    tailscale.com/expose: "true"
+    tailscale.com/hostname: "hermes"
 spec:
   type: ClusterIP
   selector:

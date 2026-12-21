@@ -8,6 +8,10 @@ kind: Service
 metadata:
   name: mc-service
   namespace: mc-server
+  annotations:
+    tailscale.com/expose: "true"
+    tailscale.com/hostname: "mc-server"
+    tailscale.com/tags: "tag:k8s-mc"
 spec:
   type: ClusterIP
   selector:
