@@ -16,6 +16,8 @@ I know most enterprises use it, so I'd be learning stuff for both work and hobby
 
 General technologies:
 - K3S running on nixos
+- Cilium for networking
+- Tailscale for VPN
 - ArgoCD for gitops pipeline, with the goal of every part of the setup being declarative
 - Kyverno for the policy engine and setting up sensible defaults for security (why doesn't kubernetes do this out of the box?!?)
   - Require pods run as non-root, non-root group, and with RuntimeDefault seccompProfile with capabilities dropped
@@ -26,7 +28,6 @@ General technologies:
 - Grafana + Prometheus for logging and monitoring (not much use right now, but was cool to setup some persistent volume claim)
 - A minecraft server as a "real" application to test with
 - Headlamp for UI administration
-- CrowdSec for blocking ips that are probably problematic
 
 As simple as the setup is/looks...it took a decent amount of failing to get working in the ~1 week I set the core of it up. Lot's of failed rabbit holes and understanding the ecosystem.
 
@@ -101,6 +102,28 @@ sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml apply -f manifest.yaml
           namespaces: [kube-system tailscale]
 ```
 4. Configure secrets for applications
+
+### Tailscale operator OAuth secret
+
+Create a Tailscale OAuth client in the admin console under **Trust credentials** with write scopes for:
+- General/Services
+- Devices/Core
+- Keys/Auth Keys
+
+Tag the client with `tag:k8s-operator`. Ensure the `tailscale` namespace exists, then create the secret manually (do not commit it to Git):
+```
+sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n tailscale \
+  create secret generic operator-oauth \
+  --from-literal=client_id='<OAuth client ID>' \
+  --from-literal=client_secret='<OAuth client secret>'
+```
+If the operator was already running, restart it:
+```
+sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n tailscale \
+  rollout restart deployment/operator
+```
+
+### Monitoring and dashboards
 
 To monitor: <br/>
 `sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml port-forward svc/headlamp -n headlamp 8080:80`<br/>

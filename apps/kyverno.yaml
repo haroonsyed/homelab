@@ -20,8 +20,6 @@ spec:
             replicas: 1
           webhookLabels:
             app.kubernetes.io/managed-by: argocd
-          upgrade:
-            acknowledgeLegacyPoliciesNotEnforced: true
     - repoURL: https://kyverno.github.io/kyverno/
       chart: kyverno-policies
       targetRevision: 3.10.0
