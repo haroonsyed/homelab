@@ -3,6 +3,11 @@ kind: Ingress
 metadata:
   name: argocd
   namespace: argocd
+  annotations:
+    # Kernel-mode proxy pod (see apps/tailscale-proxyclass.yaml) to avoid
+    # the gVisor Nagle+delayed-ACK TLS handshake stall. Test on argocd
+    # only first; roll out to other Ingresses once measured.
+    tailscale.com/proxy-class: kernel-mode
 spec:
   ingressClassName: tailscale
   defaultBackend:
