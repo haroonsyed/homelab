@@ -14,6 +14,8 @@ spec:
     helm:
       values: |
         grafana:
+          admin:
+            existingSecret: grafana-admin-credentials
           initChownData:
             enabled: false # https://github.com/grafana/helm-charts/blob/main/charts/grafana/README.md was causing issues with capabilities dropped
           persistence:
