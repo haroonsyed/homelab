@@ -49,18 +49,20 @@ metadata:
   labels:
     pod-security.kubernetes.io/enforce: privileged # Allow node exporter to run
 ---
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+apiVersion: v1
+kind: Service
 metadata:
-  name: grafana
+  name: grafana-tailscale
   namespace: monitoring
+  annotations:
+    tailscale.com/expose: "true"
+    tailscale.com/hostname: "grafana"
 spec:
-  ingressClassName: tailscale
-  defaultBackend:
-    service:
-      name: monitoring-grafana
-      port:
-        number: 80
-  tls:
-    - hosts:
-        - grafana
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: grafana
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: 3000
