@@ -103,6 +103,25 @@ sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml apply -f manifest.yaml
 ```
 4. Configure secrets for applications
 
+### Grafana admin secret
+
+Argo CD renders Helm offline, so the chart's generated admin password rotates on each render. Create a stable Secret manually (do not commit):
+```
+read -rsp "Grafana admin password: " GRAFANA_ADMIN_PASSWORD; echo
+sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n monitoring \
+  create secret generic grafana-admin-credentials \
+  --from-literal=admin-user=admin --from-literal=admin-password="$GRAFANA_ADMIN_PASSWORD"
+```
+`apps/kube-prom-grafana.yaml` uses this via `grafana.admin.existingSecret`. For an existing `grafana.db`, align it once with the Secret:
+```
+{ sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n monitoring \
+    get secret grafana-admin-credentials -o jsonpath='{.data.admin-password}' | base64 -d; echo; } |
+  sudo kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n monitoring \
+    exec -i deploy/monitoring-grafana -c grafana -- \
+    grafana cli --config /etc/grafana/grafana.ini \
+    admin reset-admin-password --password-from-stdin
+```
+
 ### Tailscale operator OAuth secret
 
 Create a Tailscale OAuth client in the admin console under **Trust credentials** with write scopes for:
