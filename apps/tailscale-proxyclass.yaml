@@ -1,0 +1,19 @@
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyClass
+metadata:
+  name: disable-udp-gso
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  statefulSet:
+    pod:
+      tailscaleContainer:
+        # Workaround for tailscale/tailscale#20858: batched WireGuard UDP
+        # sends (UDP_SEGMENT) are dropped wholesale when a batch exceeds
+        # the path MTU (EMSGSIZE), collapsing bulk transfers to ~70 KB/s
+        # while lone/small packets pass. Disabling UDP GSO sends each
+        # datagram individually. Remove once upstream handles EMSGSIZE
+        # in ShouldDisableUDPGSO (net/neterror). See HANDOFF-tailscale-slowness.md.
+        env:
+          - name: TS_DEBUG_DISABLE_UDP_GSO
+            value: "true"

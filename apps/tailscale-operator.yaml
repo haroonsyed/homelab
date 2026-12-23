@@ -23,6 +23,11 @@ spec:
         # Docs: https://tailscale.com/docs/kubernetes-operator/install-operator
         apiServerProxyConfig:
           mode: "false"
+        # Apply apps/tailscale-proxyclass.yaml to every Service/Ingress
+        # proxy by default (TS_DEBUG_DISABLE_UDP_GSO=true, workaround for
+        # tailscale#20858). Remove once upstream fixes UDP GSO batching.
+        proxyConfig:
+          defaultProxyClass: "disable-udp-gso"
   destination:
     server: https://kubernetes.default.svc
     namespace: tailscale
