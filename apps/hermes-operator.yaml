@@ -45,43 +45,24 @@ spec:
       app: hermes-agent
   policyTypes:
   - Ingress
-  - Egress
+  # Egress is handled by the CiliumNetworkPolicy below. Intra-namespace and
+  # DNS egress come from the Kyverno-generated default policy.
+---
+# General agent egress: any port to the outside world only.
+# Cilium's "world" entity excludes all cluster-internal destinations
+# (pod/service CIDRs and other namespaces) without CIDR lists to maintain.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: allow-world-egress
+  namespace: hermes-agent
+spec:
+  endpointSelector:
+    matchLabels:
+      app: hermes-agent
   egress:
-  - to:
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: kube-system
-      podSelector:
-        matchLabels:
-          k8s-app: kube-dns
-    ports:
-    - protocol: UDP
-      port: 53
-    - protocol: TCP
-      port: 53
-  # General agent egress: any port, but only to the public internet.
-  # Private, link-local, loopback, and Tailscale CGNAT ranges are excluded
-  # so the pod cannot reach cluster-internal or LAN destinations.
-  - to:
-    - ipBlock:
-        cidr: 0.0.0.0/0
-        except:
-        - 10.0.0.0/8
-        - 172.16.0.0/12
-        - 192.168.0.0/16
-        - 169.254.0.0/16
-        - 100.64.0.0/10
-        - 127.0.0.0/8
-  # - to:
-  #   - namespaceSelector:
-  #       matchLabels:
-  #         kubernetes.io/metadata.name: ollama
-  #     podSelector:
-  #       matchLabels:
-  #         app: ollama
-  #   ports:
-  #   - protocol: TCP
-  #     port: 11434
+  - toEntities:
+    - world
 ---
 apiVersion: apps/v1
 kind: Deployment

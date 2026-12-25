@@ -37,16 +37,30 @@ spec:
       app: mc-server
   policyTypes:
   - Ingress
-  - Egress
+  # Egress is handled by the CiliumNetworkPolicy below. Intra-namespace and
+  # DNS egress come from the Kyverno-generated default policy.
+---
+# Outside-world egress only: HTTPS for auth servers, UDP for voice chat.
+# Cilium's "world" entity excludes cluster-internal destinations, unlike
+# the previous 0.0.0.0/0 ipBlock which also covered pod/service CIDRs.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: allow-world-egress
+  namespace: mc-server
+spec:
+  endpointSelector:
+    matchLabels:
+      app: mc-server
   egress:
-  - to:
-    - ipBlock:
-        cidr: 0.0.0.0/0
-    ports:
-    - protocol: TCP
-      port: 443 # For auth servers, look into using mesh network to restrict this more later
-    - protocol: UDP
-      port: 24454 # Voice chat
+  - toEntities:
+    - world
+    toPorts:
+    - ports:
+      - port: "443"
+        protocol: TCP
+      - port: "24454"
+        protocol: UDP
 ---
 apiVersion: apps/v1
 kind: Deployment
