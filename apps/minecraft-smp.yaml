@@ -37,16 +37,25 @@ spec:
       app: mc-server
   policyTypes:
   - Ingress
-  - Egress
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: allow-world-egress
+  namespace: mc-server
+spec:
+  endpointSelector:
+    matchLabels:
+      app: mc-server
   egress:
-  - to:
-    - ipBlock:
-        cidr: 0.0.0.0/0
-    ports:
-    - protocol: TCP
-      port: 443 # For auth servers, look into using mesh network to restrict this more later
-    - protocol: UDP
-      port: 24454 # Voice chat
+  - toEntities:
+    - world
+    toPorts:
+    - ports:
+      - port: "443"
+        protocol: TCP
+      - port: "24454"
+        protocol: UDP
 ---
 apiVersion: apps/v1
 kind: Deployment
