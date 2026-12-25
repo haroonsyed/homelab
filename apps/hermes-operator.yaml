@@ -45,12 +45,7 @@ spec:
       app: hermes-agent
   policyTypes:
   - Ingress
-  # Egress is handled by the CiliumNetworkPolicy below. Intra-namespace and
-  # DNS egress come from the Kyverno-generated default policy.
 ---
-# General agent egress: any port to the outside world only.
-# Cilium's "world" entity excludes all cluster-internal destinations
-# (pod/service CIDRs and other namespaces) without CIDR lists to maintain.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
