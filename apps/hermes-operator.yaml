@@ -104,6 +104,8 @@ spec:
         envFrom:
         - secretRef:
             name: hermes-agent-config
+        - secretRef:
+            name: hermes-github-app
         volumeMounts:
         - name: hermes-agent-storage
           mountPath: /hermes-agent-storage
