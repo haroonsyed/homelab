@@ -17,7 +17,7 @@ spec:
       protocol: TCP
       port: 9119
       targetPort: 9119
-    - name: testbed
+    - name: hermes-apps
       protocol: TCP
       port: 8080
       targetPort: 8080
@@ -140,3 +140,19 @@ spec:
   resources:
     requests:
       storage: 15Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hermes-apps
+  namespace: hermes-agent
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: hermes-agent-svc
+      port:
+        name: hermes-apps
+  tls:
+    - hosts:
+        - hermes-apps
