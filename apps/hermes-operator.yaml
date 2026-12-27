@@ -17,7 +17,7 @@ spec:
       protocol: TCP
       port: 9119
       targetPort: 9119
-    - name: hub
+    - name: hermes-apps
       protocol: TCP
       port: 8080
       targetPort: 8080
@@ -136,7 +136,7 @@ spec:
     service:
       name: hermes-agent-svc
       port:
-        name: hub
+        name: hermes-apps
   tls:
     - hosts:
         - hermes-apps
