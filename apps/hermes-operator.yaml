@@ -17,6 +17,10 @@ spec:
       protocol: TCP
       port: 9119
       targetPort: 9119
+    - name: oclive
+      protocol: TCP
+      port: 8001
+      targetPort: 8001
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -120,3 +124,19 @@ spec:
   resources:
     requests:
       storage: 15Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hermes-apps
+  namespace: hermes-agent
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: hermes-agent-svc
+      port:
+        name: oclive
+  tls:
+    - hosts:
+        - hermes-apps
