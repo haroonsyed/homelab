@@ -17,6 +17,10 @@ spec:
       protocol: TCP
       port: 9119
       targetPort: 9119
+    - name: hermes-apps
+      protocol: TCP
+      port: 8080
+      targetPort: 8080
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -45,24 +49,19 @@ spec:
       app: hermes-agent
   policyTypes:
   - Ingress
-  - Egress
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: allow-world-egress
+  namespace: hermes-agent
+spec:
+  endpointSelector:
+    matchLabels:
+      app: hermes-agent
   egress:
-  - to:
-    - ipBlock:
-        cidr: 0.0.0.0/0
-    ports:
-    - protocol: TCP
-      port: 443
-  # - to:
-  #   - namespaceSelector:
-  #       matchLabels:
-  #         kubernetes.io/metadata.name: ollama
-  #     podSelector:
-  #       matchLabels:
-  #         app: ollama
-  #   ports:
-  #   - protocol: TCP
-  #     port: 11434
+  - toEntities:
+    - world
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -109,6 +108,22 @@ spec:
         volumeMounts:
         - name: hermes-agent-storage
           mountPath: /hermes-agent-storage
+      - name: hermes-apps-testbed
+        image: nginxinc/nginx-unprivileged:1.31-alpine
+        ports:
+        - containerPort: 8080
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "50m"
+          limits:
+            cpu: "250m"
+            memory: "128Mi"
+        volumeMounts:
+        - name: hermes-agent-storage
+          mountPath: /usr/share/nginx/html
+          readOnly: true
+          subPath: apps-served
       volumes:
       - name: hermes-agent-storage
         persistentVolumeClaim:
@@ -125,3 +140,19 @@ spec:
   resources:
     requests:
       storage: 15Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hermes-apps
+  namespace: hermes-agent
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: hermes-agent-svc
+      port:
+        name: hermes-apps
+  tls:
+    - hosts:
+        - hermes-apps
